@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Debug Preview</title>
+<style>
+body { font-family: monospace; background:#111; color:#eee; padding:20px; }
+input { background:#222; border:1px solid #444; color:#eee; padding:8px; width:300px; border-radius:6px; }
+button { background:#1db954; color:#000; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; margin-left:8px; }
+.result { margin:10px 0; padding:10px; border-radius:6px; background:#1a1a1a; }
+.ok { border-left:3px solid #1db954; }
+.fail { border-left:3px solid #ff4444; }
+.pending { border-left:3px solid #888; }
+audio { display:block; margin-top:8px; width:100%; }
+</style>
+</head>
+<body>
+<h2>🔍 Debug Preview Sources</h2>
+<div>
+  <input id="artist" placeholder="Artiste (ex: Shae)" value="The Weeknd" />
+  <input id="track" placeholder="Titre (ex: The Zone)" value="Blinding Lights" style="margin-left:8px;" />
+  <button onclick="testAll()">Tester</button>
+</div>
+<div id="results" style="margin-top:20px;"></div>
+
+<script>
+async function testAll() {
+  const artist = document.getElementById('artist').value.trim();
+  const track  = document.getElementById('track').value.trim();
+  const res    = document.getElementById('results');
+  res.innerHTML = '';
+
+  log('pending', '1. iTunes', 'Recherche...');
+  log('pending', '2. Shazam', 'Recherche...');
+  log('pending', '3. Deezer', 'Recherche...');
+
+  // iTunes
+  try {
+    const q = encodeURIComponent(artist + ' ' + track);
+    const r = await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=10`);
+    const d = await r.json();
+    const match = d.results?.find(t => t.trackName?.toLowerCase() === track.toLowerCase() && t.previewUrl)
+               || d.results?.find(t => t.previewUrl);
+    if (match?.previewUrl) {
+      update('1. iTunes', 'ok', `✅ Trouvé : ${match.trackName} - ${match.artistName}<br><audio controls src="${match.previewUrl}"></audio>`);
+    } else {
+      update('1. iTunes', 'fail', `❌ Aucun preview (${d.resultCount} résultats)`);
+    }
+  } catch(e) {
+    update('1. iTunes', 'fail', `❌ Erreur CORS ou réseau : ${e.message}`);
+  }
+
+  // Shazam
+  try {
+    const q = encodeURIComponent(artist + ' ' + track);
+    const r = await fetch(`https://shazam.p.rapidapi.com/search?term=${q}&locale=en-US&offset=0&limit=5`, {
+      headers: {
+        'X-RapidAPI-Key': '1f9887a3a5mshfd6c7e2ad95164dp168d25jsnf5ea14500a9a',
+        'X-RapidAPI-Host': 'shazam.p.rapidapi.com'
+      }
+    });
+    const d = await r.json();
+    const hits = d.tracks?.hits || [];
+    let previewUrl = null;
+    for (const h of hits) {
+      const t = h.track;
+      const actions = [...(t?.hub?.actions||[]), ...(t?.hub?.options?.flatMap(o=>o.actions||[])||[])];
+      const p = actions.find(a => a.name==='preview' || a.uri?.includes('.m4a') || a.uri?.includes('.mp3'));
+      if (p?.uri) { previewUrl = p.uri; break; }
+    }
+    if (previewUrl) {
+      update('2. Shazam', 'ok', `✅ Trouvé<br><audio controls src="${previewUrl}"></audio>`);
+    } else {
+      update('2. Shazam', 'fail', `❌ Aucun preview (${hits.length} hits)`);
+    }
+  } catch(e) {
+    update('2. Shazam', 'fail', `❌ Erreur : ${e.message}`);
+  }
+
+  // Deezer
+  try {
+    const q = encodeURIComponent(artist + ' ' + track);
+    const r = await fetch(`https://api.deezer.com/search?q=${q}&limit=10`);
+    const d = await r.json();
+    const match = d.data?.find(t => t.title?.toLowerCase() === track.toLowerCase() && t.preview)
+               || d.data?.find(t => t.preview);
+    if (match?.preview) {
+      update('3. Deezer', 'ok', `✅ Trouvé : ${match.title} - ${match.artist?.name}<br><audio controls src="${match.preview}"></audio>`);
+    } else {
+      update('3. Deezer', 'fail', `❌ Aucun preview (${d.data?.length || 0} résultats)`);
+    }
+  } catch(e) {
+    update('3. Deezer', 'fail', `❌ Erreur CORS : ${e.message}`);
+  }
+}
+
+function log(type, label, msg) {
+  const d = document.getElementById('results');
+  const div = document.createElement('div');
+  div.className = `result ${type}`;
+  div.id = `log-${label}`;
+  div.innerHTML = `<strong>${label}</strong><br>${msg}`;
+  d.appendChild(div);
+}
+
+function update(label, type, msg) {
+  const el = document.getElementById(`log-${label}`);
+  if (el) { el.className = `result ${type}`; el.innerHTML = `<strong>${label}</strong><br>${msg}`; }
+}
+</script>
+</body>
+</html>
